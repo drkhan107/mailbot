@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Ask — email_agent{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-semibold mb-4">Ask your email</h1>
+<p class="text-sm text-slate-500 mb-3">
+  Understands filters in your question — e.g. "what did <b>alice</b> send me <b>last week</b>
+  with an <b>attachment</b> about the budget?". Tick <b>Agent</b> for open-ended, multi-step questions.
+</p>
+<form hx-post="/ask" hx-target="#answer" hx-indicator="#spin" class="flex gap-2 items-center">
+  <input name="question" required
+         class="flex-1 border rounded px-3 py-2"
+         placeholder="e.g. What's the status of the Acme migration?" />
+  <label class="text-sm flex items-center gap-1">
+    <input type="checkbox" name="mode" value="agent" /> Agent
+  </label>
+  <button class="bg-slate-900 text-white px-4 py-2 rounded">Ask</button>
+</form>
+<div id="spin" class="htmx-indicator text-slate-500 mt-3">Thinking…</div>
+<div id="answer" class="mt-4"></div>
+{% endblock %}

@@ -1,0 +1,24 @@
+From: Me <me@example.com>
+To: Alice Acme <alice@acme.com>
+Cc: Bob Builder <bob@example.com>
+Subject: Re: Acme migration kickoff
+Date: Mon, 01 Jun 2026 11:30:00 +0000
+Message-ID: <acme-2@example.com>
+In-Reply-To: <acme-1@acme.com>
+References: <acme-1@acme.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="BOUND1"
+
+--BOUND1
+Content-Type: text/plain; charset="utf-8"
+
+Thanks Alice. I'll review the migration plan and get back to you by Monday with
+feedback on the timeline.
+
+-- Me
+--BOUND1
+Content-Type: text/plain; charset="utf-8"; name="notes.txt"
+Content-Disposition: attachment; filename="notes.txt"
+
+Migration notes: phase 1 environment is ready. Cutover window TBD.
+--BOUND1--

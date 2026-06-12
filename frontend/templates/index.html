@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+  {% for label, value in [("Messages", counts.messages), ("Threads", counts.threads),
+                          ("Topics", counts.topics), ("People", counts.people)] %}
+  <div class="bg-white rounded-lg shadow p-4">
+    <div class="text-3xl font-bold">{{ value }}</div>
+    <div class="text-slate-500 text-sm">{{ label }}</div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="grid md:grid-cols-3 gap-4 mb-8">
+  <a href="/waiting" class="bg-amber-50 border border-amber-200 rounded-lg p-4 hover:shadow">
+    <div class="text-2xl font-bold text-amber-700">{{ owed_by_me }}</div>
+    <div class="text-sm">waiting on you</div>
+  </a>
+  <a href="/waiting" class="bg-sky-50 border border-sky-200 rounded-lg p-4 hover:shadow">
+    <div class="text-2xl font-bold text-sky-700">{{ owed_to_me }}</div>
+    <div class="text-sm">waiting on others</div>
+  </a>
+  <div class="bg-rose-50 border border-rose-200 rounded-lg p-4">
+    <div class="text-2xl font-bold text-rose-700">{{ stale|length }}</div>
+    <div class="text-sm">gone quiet</div>
+    <div class="text-xs text-slate-500 mt-1">
+      {% for t in stale[:3] %}<a class="underline" href="/topics/{{ t.id }}">{{ t.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+    </div>
+  </div>
+</div>
+
+<h2 class="text-xl font-semibold mb-3">Projects / topics</h2>
+<div class="grid md:grid-cols-2 gap-4">
+  {% for t in topics %}
+  <a href="/topics/{{ t.id }}" class="block bg-white rounded-lg shadow p-4 hover:shadow-md">
+    <div class="flex justify-between items-baseline">
+      <div class="font-semibold">{{ t.name }}</div>
+      <div class="text-xs text-slate-400">{{ t.last_activity }} · {{ t.threads }} thread(s)</div>
+    </div>
+    {% if t.mailbox %}<div class="text-xs text-slate-400 mt-0.5">📥 {{ t.mailbox }}</div>{% endif %}
+    {% if t.card and t.card.summary %}
+      <p class="text-sm text-slate-600 mt-2">{{ t.card.summary }}</p>
+      {% if t.card.next_action %}
+        <p class="text-sm mt-2"><span class="font-medium text-slate-700">Next:</span> {{ t.card.next_action }}</p>
+      {% endif %}
+    {% else %}
+      <p class="text-sm text-slate-400 mt-2">No status card yet — run <code>cards</code>.</p>
+    {% endif %}
+  </a>
+  {% else %}
+  <p class="text-slate-500">No topics yet. Run <code>sync</code> → <code>enrich</code> → <code>organize</code> → <code>cards</code>.</p>
+  {% endfor %}
+</div>
+{% endblock %}

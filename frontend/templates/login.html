@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Sign in — email_agent{% endblock %}
+{% block content %}
+<div class="max-w-sm mx-auto mt-16 bg-white rounded-lg shadow p-6">
+  <h1 class="text-xl font-semibold mb-4">Sign in</h1>
+  {% if error %}
+  <p class="mb-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2">{{ error }}</p>
+  {% endif %}
+  <form method="post" action="/login" class="space-y-3">
+    <div>
+      <label class="block text-sm font-medium">Email</label>
+      <input name="email" type="email" required autofocus value="{{ email or '' }}"
+             class="w-full border rounded px-3 py-2" />
+    </div>
+    <div>
+      <label class="block text-sm font-medium">Password</label>
+      <input name="password" type="password" required class="w-full border rounded px-3 py-2" />
+    </div>
+    <button class="w-full bg-slate-900 text-white px-4 py-2 rounded">Sign in</button>
+  </form>
+  {% if allow_registration %}
+  <p class="mt-4 text-sm text-slate-500">
+    No account yet? <a href="/register" class="underline">Register</a>
+  </p>
+  {% endif %}
+</div>
+{% endblock %}

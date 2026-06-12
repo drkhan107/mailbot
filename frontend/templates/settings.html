@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Settings — email_agent{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-semibold mb-4">Settings</h1>
+
+{% if error %}
+<p class="mb-4 text-sm text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2">{{ error }}</p>
+{% endif %}
+{% if not secrets_ready %}
+<p class="mb-4 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
+  <strong>EMAIL_AGENT_SECRET_KEY</strong> is not set — account passwords cannot be stored
+  until it is. Generate one with <code>python -m email_agent.auth.secrets</code>.
+</p>
+{% endif %}
+
+<div class="grid md:grid-cols-2 gap-6">
+  <div class="bg-white rounded-lg shadow p-5">
+    <h2 class="font-semibold mb-3">Connect a mailbox (IMAP)</h2>
+    <p class="text-sm text-slate-500 mb-3">
+      For Gmail: turn on 2-Step Verification, then create an
+      <a class="underline" href="https://myaccount.google.com/apppasswords" target="_blank">app password</a>
+      and paste it below (not your normal password). The password is encrypted at rest
+      (Fernet, <code>EMAIL_AGENT_SECRET_KEY</code>) — never stored in plain text.
+    </p>
+    <form method="post" action="/accounts" class="space-y-3">
+      <div>
+        <label class="block text-sm font-medium">Account name</label>
+        <input name="name" required placeholder="gmail" class="w-full border rounded px-3 py-2" />
+      </div>
+      <div>
+        <label class="block text-sm font-medium">IMAP host</label>
+        <input name="host" value="imap.gmail.com" class="w-full border rounded px-3 py-2" />
+      </div>
+      <div>
+        <label class="block text-sm font-medium">Email address</label>
+        <input name="username" type="email" required placeholder="you@gmail.com"
+               class="w-full border rounded px-3 py-2" />
+      </div>
+      <div>
+        <label class="block text-sm font-medium">App password</label>
+        <input name="password" type="password" required class="w-full border rounded px-3 py-2" />
+      </div>
+      <div class="flex gap-3">
+        <div class="flex-1">
+          <label class="block text-sm font-medium">Folder</label>
+          <input name="folder" value="INBOX" class="w-full border rounded px-3 py-2" />
+        </div>
+        <div class="w-32">
+          <label class="block text-sm font-medium">Backfill (days)</label>
+          <input name="backfill_days" type="number" value="14" class="w-full border rounded px-3 py-2" />
+        </div>
+      </div>
+      <button class="bg-slate-900 text-white px-4 py-2 rounded">Connect</button>
+    </form>
+  </div>
+
+  <div>
+    <div class="bg-white rounded-lg shadow p-5">
+      <h2 class="font-semibold mb-3">Connected accounts</h2>
+      {% if accounts %}
+      <table class="w-full text-sm">
+        <thead><tr class="text-left text-slate-500"><th class="py-1">Name</th><th>Address</th><th>Backfill</th><th>Synced to</th><th></th></tr></thead>
+        <tbody>
+        {% for a in accounts %}
+          <tr class="border-t">
+            <td class="py-1">{{ a.name }}</td>
+            <td>{{ a.address }}</td>
+            <td>{{ a.backfill }}d</td>
+            <td class="text-slate-400">{{ a.cursor }}</td>
+            <td class="text-right">
+              <form method="post" action="/accounts/{{ a.id }}/delete"
+                    onsubmit="return confirm('Remove {{ a.name }}? This permanently deletes all of its emails, embeddings, attachments and topics.');">
+                <button class="text-rose-600 hover:text-rose-800" title="Remove account and all its data">Remove</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="text-sm text-slate-500">No accounts yet — connect one on the left.</p>
+      {% endif %}
+    </div>
+
+    <div class="bg-white rounded-lg shadow p-5 mt-4">
+      <h2 class="font-semibold mb-1">Sync &amp; process</h2>
+      <p class="text-sm text-slate-500 mb-3">
+        Fetches new mail, then builds embeddings, summaries, topics, action items and
+        status cards. The first run for a new account backfills the chosen window and
+        may take a few minutes.
+      </p>
+      <button hx-post="/refresh" hx-target="#status" hx-swap="outerHTML"
+              class="bg-emerald-600 text-white px-4 py-2 rounded">Sync &amp; process now</button>
+      {% include "_status.html" %}
+    </div>
+  </div>
+</div>
+{% endblock %}

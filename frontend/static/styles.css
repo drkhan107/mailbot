@@ -1,0 +1,6 @@
+/* HTMX loading indicator */
+.htmx-indicator { display: none; }
+.htmx-request .htmx-indicator { display: block; }
+.htmx-request.htmx-indicator { display: block; }
+
+code { background: #eef2f7; padding: 0 4px; border-radius: 4px; }

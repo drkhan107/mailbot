@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{{ topic.name }} — email_agent{% endblock %}
+{% block content %}
+<a href="/" class="text-sm text-slate-500 hover:underline">&larr; Dashboard</a>
+<h1 class="text-2xl font-semibold mt-1">{{ topic.name }}</h1>
+{% if topic.mailbox %}
+<p class="text-xs text-slate-500 mt-0.5">
+  📥 <span class="font-medium">{{ topic.mailbox }}</span>{% if topic.mailbox_address %} · {{ topic.mailbox_address }}{% endif %}
+</p>
+{% endif %}
+{% if topic.description %}<p class="text-slate-600 mt-1">{{ topic.description }}</p>{% endif %}
+
+{% if card %}
+<div class="bg-white rounded-lg shadow p-5 mt-4">
+  <h2 class="font-semibold mb-2">📌 Status card</h2>
+  <p class="mb-2">{{ card.summary }}</p>
+  {% if card.latest_update %}<p class="text-sm"><span class="font-medium">Latest:</span> {{ card.latest_update }}</p>{% endif %}
+  {% if card.next_action %}<p class="text-sm"><span class="font-medium">Next action:</span> {{ card.next_action }}</p>{% endif %}
+  {% if card.open_questions %}
+    <p class="text-sm font-medium mt-2">Open questions</p>
+    <ul class="list-disc ml-6 text-sm">{% for q in card.open_questions %}<li>{{ q }}</li>{% endfor %}</ul>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="grid md:grid-cols-2 gap-4 mt-6">
+  <div>
+    <h2 class="font-semibold mb-2">Threads ({{ threads|length }})</h2>
+    <p class="text-xs text-slate-400 mb-2">Each card is a distinct email conversation; the msg count is the replies within it.</p>
+    <ul class="space-y-2">
+      {% for t in threads %}
+      <li class="bg-white rounded shadow p-3">
+        <div class="flex justify-between gap-2">
+          <a class="font-medium text-sky-700 hover:underline cursor-pointer"
+             hx-get="/threads/{{ t.id }}" hx-target="#modal">{{ t.subject }}</a>
+          <span class="text-xs text-slate-400 whitespace-nowrap">{{ t.last }} · {{ t.messages }} msg</span></div>
+        {% if t.senders %}<p class="text-xs text-slate-500 mt-0.5">from {{ t.senders }}</p>{% endif %}
+        {% if t.summary %}<p class="text-sm text-slate-600 mt-1">{{ t.summary }}</p>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  <div>
+    <h2 class="font-semibold mb-2">People</h2>
+    <table class="w-full text-sm bg-white rounded shadow">
+      <thead><tr class="text-left text-slate-500"><th class="p-2">Email</th><th class="p-2">Role</th><th class="p-2">Msgs</th></tr></thead>
+      <tbody>
+      {% for i in involvement %}
+        <tr class="border-t">
+          <td class="p-2">{{ i.email }}</td>
+          <td class="p-2">
+            <span class="px-2 py-0.5 rounded text-xs
+              {% if i.role == 'driver' %}bg-emerald-100 text-emerald-700
+              {% elif i.role == 'contributor' %}bg-sky-100 text-sky-700
+              {% else %}bg-slate-100 text-slate-500{% endif %}">{{ i.role }}</span>
+          </td>
+          <td class="p-2">{{ i.messages }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

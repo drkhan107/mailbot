@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ person.email }} — email_agent{% endblock %}
+{% block content %}
+<a href="/people" class="text-sm text-slate-500 hover:underline">&larr; People</a>
+<h1 class="text-2xl font-semibold mt-1">
+  {{ person.name or person.email }}
+  {% if person.owner %}<span class="text-xs bg-slate-900 text-white px-2 py-0.5 rounded align-middle">you</span>{% endif %}
+</h1>
+<p class="text-slate-500">{{ person.email }}</p>
+
+<h2 class="font-semibold mt-5 mb-2">Topics they're involved in</h2>
+<table class="w-full text-sm bg-white rounded shadow">
+  <thead><tr class="text-left text-slate-500"><th class="p-2">Topic</th><th class="p-2">Role</th><th class="p-2">Msgs</th></tr></thead>
+  <tbody>
+  {% for t in topics %}
+    <tr class="border-t">
+      <td class="p-2"><a class="text-sky-700 hover:underline" href="/topics/{{ t.id }}">{{ t.name }}</a></td>
+      <td class="p-2">
+        <span class="px-2 py-0.5 rounded text-xs
+          {% if t.role == 'driver' %}bg-emerald-100 text-emerald-700
+          {% elif t.role == 'contributor' %}bg-sky-100 text-sky-700
+          {% else %}bg-slate-100 text-slate-500{% endif %}">{{ t.role }}</span>
+      </td>
+      <td class="p-2">{{ t.messages }}</td>
+    </tr>
+  {% else %}
+    <tr><td class="p-2 text-slate-500" colspan="3">No topic involvement yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

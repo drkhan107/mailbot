@@ -1,0 +1,22 @@
+<div class="bg-white rounded-lg shadow p-5">
+  <p class="whitespace-pre-line">{{ answer }}</p>
+  {% if sources %}
+  <h3 class="font-medium mt-4 mb-1 text-sm text-slate-500">Sources</h3>
+  <ol class="text-sm space-y-1">
+    {% for s in sources %}
+    <li>[{{ s.n }}]
+      {% if s.thread_id %}
+      <a class="text-sky-700 hover:underline cursor-pointer"
+         hx-get="/threads/{{ s.thread_id }}" hx-target="#modal">{{ s.subject }}</a>
+      {% else %}{{ s.subject }}{% endif %}
+      <span class="text-slate-400">{{ s.date }}</span></li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+  {% if steps %}
+  <h3 class="font-medium mt-4 mb-1 text-sm text-slate-500">Steps taken</h3>
+  <ol class="text-xs text-slate-500 space-y-1 list-decimal ml-5">
+    {% for st in steps %}<li>{{ st }}</li>{% endfor %}
+  </ol>
+  {% endif %}
+</div>

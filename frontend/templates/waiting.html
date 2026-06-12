@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Waiting — email_agent{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-semibold mb-4">Waiting on</h1>
+<div class="grid md:grid-cols-2 gap-6">
+  {% for title, rows, accent in [("Owed by me", owed_by_me, "amber"), ("Owed to me", owed_to_me, "sky")] %}
+  <div>
+    <h2 class="font-semibold mb-2 text-{{ accent }}-700">{{ title }} ({{ rows|length }})</h2>
+    <ul class="space-y-2">
+      {% for a in rows %}
+      <li class="bg-white rounded shadow p-3">
+        <div>{{ a.description }}</div>
+        <div class="text-xs text-slate-400 mt-1">
+          {% if a.topic %}<a class="underline" href="/topics/{{ a.topic_id }}">{{ a.topic }}</a>{% endif %}
+          {% if a.who %} · {{ a.who }}{% endif %}
+          {% if a.due %} · due {{ a.due }}{% endif %}
+        </div>
+      </li>
+      {% else %}
+      <li class="text-slate-500 text-sm">Nothing outstanding.</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

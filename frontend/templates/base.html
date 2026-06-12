@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}email_agent{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body class="bg-slate-50 text-slate-800">
+  <nav class="bg-slate-900 text-slate-100 px-6 py-3 flex gap-5 items-center">
+    <a href="/" class="font-semibold">📬 email_agent</a>
+    {% if request.session.get("user_id") %}
+    <a href="/" class="hover:underline">Dashboard</a>
+    <a href="/waiting" class="hover:underline">Waiting</a>
+    <a href="/people" class="hover:underline">People</a>
+    <a href="/ask" class="hover:underline">Ask</a>
+    <a href="/settings" class="hover:underline">Settings</a>
+    <form action="/search" method="get" class="ml-auto">
+      <input name="q" placeholder="Search email…"
+             class="rounded px-2 py-1 text-slate-900 text-sm" />
+    </form>
+    <span class="text-slate-400 text-sm">{{ request.session.get("user_email") }}</span>
+    <form method="post" action="/logout">
+      <button class="text-sm text-slate-300 hover:underline">Sign out</button>
+    </form>
+    {% endif %}
+  </nav>
+  <main class="max-w-5xl mx-auto p-6">
+    {% block content %}{% endblock %}
+  </main>
+  <!-- Thread reader overlay; HTMX swaps the thread partial in here. -->
+  <div id="modal"></div>
+</body>
+</html>

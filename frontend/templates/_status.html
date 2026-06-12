@@ -1,0 +1,5 @@
+<div id="status"
+     {% if job.running %}hx-get="/status" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}
+     class="mt-3 p-3 rounded text-sm {% if job.running %}bg-amber-50 border border-amber-200{% elif job.ok %}bg-emerald-50 border border-emerald-200{% else %}bg-rose-50 border border-rose-200{% endif %}">
+  {% if job.running %}<span class="animate-pulse">⏳ {{ job.message }}</span>{% else %}{{ job.message }}{% endif %}
+</div>
