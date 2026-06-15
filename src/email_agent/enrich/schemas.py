@@ -62,6 +62,16 @@ class TopicLabel(BaseModel):
     )
 
 
+class ClientName(BaseModel):
+    """Fallback client/customer identification when no external email domain is present."""
+
+    name: str = Field(
+        default="",
+        description="The external client/customer/company this thread is about "
+        "(e.g. 'Kelly', 'Ingenico'). Empty if it is internal or no clear client.",
+    )
+
+
 class ThreadSummary(BaseModel):
     summary: str = Field(description="2-4 sentence summary of what this thread is about.")
     latest_update: str | None = Field(

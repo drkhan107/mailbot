@@ -330,6 +330,7 @@ def topic_detail(request: Request, topic_id: int, user: CurrentUser = Depends(re
                 "id": topic.id,
                 "name": topic.name,
                 "description": topic.description,
+                "client": topic.client,
                 "mailbox": account.name if account else "",
                 "mailbox_address": account.address if account else "",
             },

@@ -2,7 +2,10 @@
 {% block title %}{{ topic.name }} — email_agent{% endblock %}
 {% block content %}
 <a href="/" class="text-sm text-slate-500 hover:underline">&larr; Dashboard</a>
-<h1 class="text-2xl font-semibold mt-1">{{ topic.name }}</h1>
+<h1 class="text-2xl font-semibold mt-1">
+  {{ topic.name }}
+  {% if topic.client %}<span class="align-middle ml-2 px-2 py-0.5 rounded text-xs bg-indigo-100 text-indigo-700">{{ topic.client }}</span>{% endif %}
+</h1>
 {% if topic.mailbox %}
 <p class="text-xs text-slate-500 mt-0.5">
   📥 <span class="font-medium">{{ topic.mailbox }}</span>{% if topic.mailbox_address %} · {{ topic.mailbox_address }}{% endif %}

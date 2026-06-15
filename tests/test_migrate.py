@@ -127,6 +127,25 @@ def test_first_registration_claims_upgraded_accounts(legacy_settings):
         assert session.scalar(select(User).where(User.email == LEGACY_USER_EMAIL)) is None
 
 
+def test_topics_client_column_added_and_idempotent(legacy_settings):
+    """``ensure_schema`` adds the post-migration ``topics.client`` column, and running
+    it again is a harmless no-op."""
+    from sqlalchemy import inspect as sa_inspect
+
+    from email_agent.db.session import get_engine
+
+    init_db(legacy_settings)
+    engine = get_engine(legacy_settings)
+    with engine.connect() as conn:
+        cols = {c["name"] for c in sa_inspect(conn).get_columns("topics")}
+        assert "client" in cols
+
+    init_db(legacy_settings)  # second run must not raise
+    with engine.connect() as conn:
+        cols = {c["name"] for c in sa_inspect(conn).get_columns("topics")}
+        assert "client" in cols
+
+
 def test_legacy_vector_store_is_split_per_account(legacy_settings):
     """A flat, pre-multi-user vector index is partitioned into per-account stores.
 

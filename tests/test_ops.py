@@ -157,6 +157,41 @@ def test_incremental_reenriches_thread_on_new_mail(settings):
         assert acme.message_count == 3
 
 
+# --- (c2) classification resilience to a desynced topics store -------------
+
+
+def test_classify_thread_ignores_phantom_centroids(settings):
+    """A topics vector store left out of sync with the DB (e.g. by a rolled-back
+    sync that persisted centroids the rollback then erased from the DB) must not
+    crash classification with a FOREIGN KEY violation."""
+    from email_agent.db.models import Topic
+    from email_agent.enrich.topics import TOPIC_PREFIX, _thread_repr, classify_thread
+    from email_agent.enrich.vectorstore import build_vector_store
+
+    embedder = build_embedding_provider(settings)
+    llm = _stub_llm()
+    with session_scope(settings) as session:
+        aid = session.scalar(select(Account.id))
+        thread = session.scalars(select(Thread).where(Thread.account_id == aid)).first()
+        # Seed a phantom centroid: a vector for a topic id with no DB row, identical
+        # to the thread so it would be the top (and FK-violating) match.
+        vec = embedder.embed([_thread_repr(session, thread)])
+        store = build_vector_store("topics", aid, settings, dim=embedder.ensure_dim())
+        store.add([f"{TOPIC_PREFIX}999"], vec)
+        store.save()
+
+        topic_ids = classify_thread(session, thread, embedder, llm, settings)
+        # No crash, and the thread joins a real topic — never the phantom.
+        assert topic_ids and 999 not in topic_ids
+        assert all(session.get(Topic, tid) is not None for tid in topic_ids)
+
+    # The phantom centroid was pruned from the store, so it can't strike again.
+    with session_scope(settings) as session:
+        aid = session.scalar(select(Account.id))
+    reloaded = build_vector_store("topics", aid, settings, dim=embedder.ensure_dim())
+    assert reloaded.get(f"{TOPIC_PREFIX}999") is None
+
+
 # --- (d) per-account refresh reporting -------------------------------------
 
 
@@ -277,3 +312,125 @@ def test_delete_account_removes_all_its_data(settings):
     # Idempotent: deleting an already-gone account is a no-op.
     with session_scope(settings) as session:
         assert delete_account(session, target_id, settings) is False
+
+
+# --- (f) client/project-aware clustering -----------------------------------
+
+
+def test_bootstrap_partitions_topics_by_client(settings):
+    """Two threads about the same kind of work but for different clients (kelly.com vs
+    ingenico.com) must land in separate, client-tagged topics — never merged."""
+    from email_agent.db.models import Account, Topic
+    from email_agent.enrich.topics import bootstrap_topics
+
+    embedder = build_embedding_provider(settings)
+    llm = _stub_llm()
+    body = "Please run duplicate detection on the customer dataset and report duplicates."
+    with session_scope(settings) as session:
+        account = session.scalar(select(Account).where(Account.name == "t"))
+        for i, (dom, label) in enumerate([("kelly.com", "Kelly"), ("ingenico.com", "Ingenico")]):
+            nmsg = NormalizedMessage(
+                provider_id=f"dd-{i}",
+                message_id=f"dd-{i}@example.com",
+                subject=f"Duplicate detection project {label}",  # distinct subject -> distinct thread
+                sent_at=datetime(2026, 6, 1),
+                sender=Address(email=f"contact@{dom}", name=label),
+                to=[Address(email="me@example.com")],
+                body_text=body,
+            )
+            ingest_message(session, account, nmsg, settings)
+        aid = account.id
+
+    with session_scope(settings) as session:
+        topics = bootstrap_topics(session, embedder, llm, aid, settings)
+        by_client: dict[str | None, list[Topic]] = {}
+        for t in topics:
+            by_client.setdefault(t.client, []).append(t)
+        # Both clients exist as their own topics, and they are different topics.
+        assert "kelly" in by_client and "ingenico" in by_client
+        kelly_ids = {t.id for t in by_client["kelly"]}
+        ing_ids = {t.id for t in by_client["ingenico"]}
+        assert kelly_ids and ing_ids and kelly_ids.isdisjoint(ing_ids)
+        # The client is reflected in the topic name.
+        assert any("Kelly" in t.name for t in by_client["kelly"])
+
+
+def test_classify_thread_gates_by_client(settings):
+    """Even when a thread is a near-perfect semantic match for an existing topic, a
+    client-key mismatch must prevent the join and create a separate topic."""
+    from email_agent.db.models import Account, Topic
+    from email_agent.enrich.topics import (
+        TOPIC_PREFIX,
+        _center,
+        _embedding_center,
+        _thread_repr,
+        classify_thread,
+    )
+    from email_agent.enrich.vectorstore import build_vector_store
+
+    embedder = build_embedding_provider(settings)
+    llm = _stub_llm()
+    with session_scope(settings) as session:
+        account = session.scalar(select(Account).where(Account.name == "t"))
+        ing = ingest_message(
+            session,
+            account,
+            NormalizedMessage(
+                provider_id="ing-1",
+                message_id="ing-1@example.com",
+                subject="Duplicate detection rollout",
+                sent_at=datetime(2026, 6, 1),
+                sender=Address(email="bob@ingenico.com", name="Bob"),
+                to=[Address(email="me@example.com")],
+                body_text="Please run duplicate detection.",
+            ),
+            settings,
+        )
+        session.flush()
+        thread = session.get(Thread, ing.thread_id)
+        aid = account.id
+
+        # Seed a Kelly topic whose centroid is EXACTLY the Ingenico thread's vector, so
+        # semantic search is guaranteed to return it — the client gate must still apply.
+        vec = _center(
+            embedder.embed([_thread_repr(session, thread, settings, account)]),
+            _embedding_center(settings, aid, embedder),
+        )[0]
+        kelly = Topic(account_id=aid, name="Dupli Detect — Kelly", client="kelly")
+        session.add(kelly)
+        session.flush()
+        store = build_vector_store("topics", aid, settings, dim=embedder.ensure_dim())
+        store.add([f"{TOPIC_PREFIX}{kelly.id}"], vec.reshape(1, -1))
+        store.save()
+
+        topic_ids = classify_thread(session, thread, embedder, llm, settings)
+        assert kelly.id not in topic_ids                       # did NOT join the Kelly topic
+        assert topic_ids                                       # created its own
+        assert all(session.get(Topic, t).client == "ingenico" for t in topic_ids)
+
+
+def test_client_key_none_for_internal_only_thread(settings):
+    """A thread with only owner/internal participants has no external client key."""
+    from email_agent.db.models import Account
+    from email_agent.enrich.client_key import derive_client_key
+
+    with session_scope(settings) as session:
+        account = session.scalar(select(Account).where(Account.name == "t"))
+        internal = ingest_message(
+            session,
+            account,
+            NormalizedMessage(
+                provider_id="int-1",
+                message_id="int-1@example.com",
+                subject="Internal planning",
+                sent_at=datetime(2026, 6, 1),
+                sender=Address(email="me@example.com", name="Me"),
+                to=[Address(email="me@example.com")],
+                body_text="Notes to self.",
+            ),
+            settings,
+        )
+        session.flush()
+        thread = session.get(Thread, internal.thread_id)
+        # Owner is me@example.com (settings fixture); no external/non-freemail domain.
+        assert derive_client_key(session, thread, settings, account, llm=None) is None

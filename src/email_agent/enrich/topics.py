@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 
 from email_agent.config import Settings, get_settings
 from email_agent.connectors.base import to_naive_utc
-from email_agent.db.models import Message, Thread, ThreadTopic, Topic
+from email_agent.db.models import Account, Message, Thread, ThreadTopic, Topic
+from email_agent.enrich.client_key import derive_client_key, external_participants
 from email_agent.enrich.cluster import cluster_vectors
 from email_agent.enrich.embeddings import EmbeddingProvider
 from email_agent.enrich.llm import LLMProvider
@@ -59,8 +60,23 @@ def _center(vectors: np.ndarray, mean: np.ndarray) -> np.ndarray:
     return (centered / norms).astype(np.float32)
 
 
-def _thread_repr(session: Session, thread: Thread, max_chars: int = 1200) -> str:
-    parts = [thread.subject or "", thread.summary or ""]
+def _thread_repr(
+    session: Session,
+    thread: Thread,
+    settings: Settings | None = None,
+    account: Account | None = None,
+    max_chars: int = 1200,
+) -> str:
+    parts = [thread.subject or ""]
+    # External participants right after the subject so the client signal (who's on the
+    # email) survives the char cap and shapes the embedding. Only when settings is given
+    # (clustering/classification); the LLM name-fallback calls this without it.
+    if settings is not None:
+        people = external_participants(session, thread, settings, account)
+        if people:
+            parts.append("Participants: " + ", ".join(people))
+    if thread.summary:
+        parts.append(thread.summary)
     snippets = session.scalars(
         select(Message.snippet)
         .where(Message.thread_id == thread.id)
@@ -71,7 +87,14 @@ def _thread_repr(session: Session, thread: Thread, max_chars: int = 1200) -> str
     return "\n".join(p for p in parts if p)[:max_chars]
 
 
-def _label_topic(llm: LLMProvider, threads: list[Thread]) -> TopicLabel:
+def _client_display(client: str | None) -> str:
+    """Human form of a client key for topic names ('kelly' -> 'Kelly')."""
+    return (client or "").replace("-", " ").title()
+
+
+def _label_topic(
+    llm: LLMProvider, threads: list[Thread], client: str | None = None
+) -> TopicLabel:
     text = "\n\n".join(
         f"Subject: {t.subject}\nSummary: {t.summary or ''}" for t in threads[:_MAX_LABEL_TOPICS]
     )
@@ -81,6 +104,8 @@ def _label_topic(llm: LLMProvider, threads: list[Thread]) -> TopicLabel:
         label = TopicLabel()
     if not label.name:
         label.name = (threads[0].subject if threads else "Untitled topic") or "Untitled topic"
+    if client:  # "Dupli Detect" -> "Dupli Detect — Kelly"
+        label.name = f"{label.name} — {_client_display(client)}"
     return label
 
 
@@ -100,33 +125,46 @@ def bootstrap_topics(
     threads = list(session.scalars(select(Thread).where(Thread.account_id == account_id)))
     if not threads:
         return []
+    account = session.get(Account, account_id)
 
     # Center thread vectors on the account's embedding cone before clustering, so the
     # threshold separates *topically* similar threads instead of the model's baseline.
-    raw = embedder.embed([_thread_repr(session, t) for t in threads])
+    raw = embedder.embed([_thread_repr(session, t, settings, account) for t in threads])
     matrix = _center(raw, _embedding_center(settings, account_id, embedder))
     by_id = {t.id: t for t in threads}
-    groups, centroids = cluster_vectors(
-        [str(t.id) for t in threads], matrix, settings.cluster_threshold
-    )
+
+    # Partition threads by client key, then cluster *within* each partition. Two clients
+    # never share a cluster_vectors() call, so the same project for Kelly and Ingenico
+    # can never merge — while distinct projects for one client still split by content.
+    keys = {t.id: derive_client_key(session, t, settings, account, llm) for t in threads}
+    buckets: dict[str | None, list[int]] = {}
+    for i, t in enumerate(threads):
+        buckets.setdefault(keys[t.id], []).append(i)
 
     store = build_vector_store("topics", account_id, settings, dim=embedder.ensure_dim())
     created: list[Topic] = []
-    for group_ids, centroid in zip(groups, centroids, strict=True):
-        members = [by_id[int(tid)] for tid in group_ids]
-        label = _label_topic(llm, members)
-        topic = Topic(
-            account_id=account_id,
-            name=label.name,
-            description=label.description,
-            last_activity_at=_max_last_at(members),
+    # Stable order (None last) keeps topic-id assignment reproducible.
+    for client in sorted(buckets, key=lambda k: (k is None, k or "")):
+        idxs = buckets[client]
+        groups, centroids = cluster_vectors(
+            [str(threads[i].id) for i in idxs], matrix[idxs], settings.cluster_threshold
         )
-        session.add(topic)
-        session.flush()
-        for member in members:
-            session.add(ThreadTopic(thread_id=member.id, topic_id=topic.id, weight=1.0))
-        store.add([f"{TOPIC_PREFIX}{topic.id}"], centroid.reshape(1, -1))
-        created.append(topic)
+        for group_ids, centroid in zip(groups, centroids, strict=True):
+            members = [by_id[int(tid)] for tid in group_ids]
+            label = _label_topic(llm, members, client=client)
+            topic = Topic(
+                account_id=account_id,
+                name=label.name,
+                description=label.description,
+                client=client,
+                last_activity_at=_max_last_at(members),
+            )
+            session.add(topic)
+            session.flush()
+            for member in members:
+                session.add(ThreadTopic(thread_id=member.id, topic_id=topic.id, weight=1.0))
+            store.add([f"{TOPIC_PREFIX}{topic.id}"], centroid.reshape(1, -1))
+            created.append(topic)
 
     store.save()
     return created
@@ -146,9 +184,11 @@ def classify_thread(
     """
     settings = settings or get_settings()
     account_id = thread.account_id
+    account = session.get(Account, account_id)
+    client = derive_client_key(session, thread, settings, account, llm)
     # Center on the same cone as bootstrap, so the score is comparable to the stored
     # (also-centered) topic centroids and to ``cluster_threshold``.
-    raw = embedder.embed([_thread_repr(session, thread)])[0]
+    raw = embedder.embed([_thread_repr(session, thread, settings, account)])[0]
     vec = _center(raw, _embedding_center(settings, account_id, embedder))[0]
     store = build_vector_store("topics", account_id, settings, dim=embedder.ensure_dim())
 
@@ -157,6 +197,29 @@ def classify_thread(
         for vid, score in store.search(vec, k=_MAX_LABEL_TOPICS)
         if score >= settings.cluster_threshold
     ]
+    # Resolve matched centroids against the DB, then keep only SAME-CLIENT topics.
+    # Two things happen here:
+    #  - phantom pruning: the topics store is saved outside the DB transaction, so a
+    #    rolled-back sync can leave centroids with no Topic row; joining one would
+    #    insert an FK-violating ThreadTopic. Drop and prune those (self-healing).
+    #  - client gating: a thread only joins a topic of the same client key (None==None
+    #    for internal threads), so a Kelly project never absorbs an Ingenico thread.
+    if matches:
+        rows = session.execute(
+            select(Topic.id, Topic.client).where(
+                Topic.account_id == account_id,
+                Topic.id.in_([tid for tid, _ in matches]),
+            )
+        ).all()
+        client_by_id = {tid: tclient for tid, tclient in rows}
+        phantom = [f"{TOPIC_PREFIX}{tid}" for tid, _ in matches if tid not in client_by_id]
+        if phantom:
+            store.remove(phantom)
+        matches = [
+            (tid, score)
+            for tid, score in matches
+            if tid in client_by_id and client_by_id[tid] == client
+        ]
 
     assigned: list[int] = []
     if matches:
@@ -170,11 +233,12 @@ def classify_thread(
             _touch_topic(session, topic_id, thread)
             assigned.append(topic_id)
     else:
-        label = _label_topic(llm, [thread])
+        label = _label_topic(llm, [thread], client=client)
         topic = Topic(
             account_id=account_id,
             name=label.name,
             description=label.description,
+            client=client,
             last_activity_at=to_naive_utc(thread.last_at),
         )
         session.add(topic)

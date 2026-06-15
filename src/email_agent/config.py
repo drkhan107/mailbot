@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     """The user's own addresses. Used to compute direct-vs-cc involvement and to
     label action items as owed_by_me vs owed_to_me. Comma-separated in env."""
 
-    @field_validator("owner_emails", mode="before")
+    @field_validator("owner_emails", "freemail_domains", mode="before")
     @classmethod
     def _split_csv(cls, value: object) -> object:
         # Accept a comma-separated string from the environment (not just JSON).
@@ -57,7 +57,7 @@ class Settings(BaseSettings):
     llm_provider: str = "gemini"
     gemini_api_key: str | None = None
     """Set via env EMAIL_AGENT_GEMINI_API_KEY or .env — never hard-code in source."""
-    chat_model: str = "gemini-flash-latest"
+    chat_model: str = "gemini-3.1-flash-lite" #"gemini-flash-latest"
     """Cheap, high-volume model for classification/extraction."""
     synth_model: str = "gemini-flash-latest"
     """Stronger model for status-card synthesis and chat answers."""
@@ -72,6 +72,16 @@ class Settings(BaseSettings):
     """'turbovec' (TurboQuant 4-bit), 'sqlite-vec', or 'numpy' (fallback)."""
 
     # --- Organization ------------------------------------------------------
+    freemail_domains: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: [
+            "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com",
+            "msn.com", "yahoo.com", "icloud.com", "me.com", "aol.com",
+            "proton.me", "protonmail.com", "gmx.com", "zoho.com",
+        ]
+    )
+    """Consumer mail providers that are NOT treated as a client/organization when
+    deriving a thread's client key (see ``enrich.client_key``). Comma-separated in env."""
+
     cluster_threshold: float = 0.30
     """Similarity above which a thread joins an existing topic/cluster, measured on
     *mean-centered* vectors (see ``enrich.topics``). Centering is what makes this a
@@ -114,6 +124,11 @@ class Settings(BaseSettings):
 
     def owns(self, email: str) -> bool:
         return email.strip().lower() in {e.strip().lower() for e in self.owner_emails}
+
+    @property
+    def freemail_set(self) -> set[str]:
+        """Lowercased set of consumer-mail domains (for client-key derivation)."""
+        return {d.strip().lower() for d in self.freemail_domains if d.strip()}
 
 
 @lru_cache

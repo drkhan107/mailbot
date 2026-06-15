@@ -251,6 +251,10 @@ class Topic(Base):
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
     name: Mapped[str] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(Text, default=None)
+    # Client/organization this topic belongs to (derived key, e.g. "kelly"); None for
+    # internal/unknown. Topics are partitioned by this so the *same* project for two
+    # clients never merges into one group. See ``enrich.client_key``.
+    client: Mapped[str | None] = mapped_column(String(255), default=None, index=True)
     status: Mapped[str] = mapped_column(String(64), default="active")  # active | quiet | closed
     last_activity_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=None

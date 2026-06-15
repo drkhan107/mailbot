@@ -69,6 +69,8 @@ _BACKFILL: dict[tuple[str, str], str] = {
         "GROUP BY m.account_id ORDER BY COUNT(*) DESC, m.account_id LIMIT 1), "
         f"{_FALLBACK})"
     ),
+    # 'client' is derived later (re-cluster), so a legacy rebuild just leaves it empty.
+    ("topics", "client"): "NULL",
     ("attachments", "account_id"): (
         "COALESCE((SELECT m.account_id FROM messages m WHERE m.id = src.message_id), "
         f"{_FALLBACK})"
@@ -83,6 +85,23 @@ _BACKFILL: dict[tuple[str, str], str] = {
     ("digests", "account_id"): _FALLBACK,
     ("enrichment_state", "account_id"): _FALLBACK,
 }
+
+
+def _add_column_if_missing(conn: Connection, table: str, column: str, ddl_type: str) -> None:
+    """Add a nullable column to an existing table if it isn't there yet.
+
+    ``create_all`` only creates *missing tables*, never new columns on existing ones,
+    and the rebuild path only fires for the legacy single-user markers — so a plain
+    new nullable column (e.g. ``topics.client``) needs this. Idempotent: guarded by a
+    presence check, and SQLite ``ADD COLUMN`` of a nullable column is instant."""
+    cols = {c["name"] for c in inspect(conn).get_columns(table)}
+    if column not in cols:
+        conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}")
+
+
+def _ensure_columns(conn: Connection) -> None:
+    """Backfill columns added after the multi-user migration (post ``create_all``)."""
+    _add_column_if_missing(conn, "topics", "client", "VARCHAR(255)")
 
 
 def _tables_needing_rebuild(conn: Connection) -> list[str]:
@@ -137,6 +156,7 @@ def ensure_schema(engine: Engine) -> None:
         stale = _tables_needing_rebuild(conn)
         if not stale:
             Base.metadata.create_all(conn)
+            _ensure_columns(conn)
             return
 
         # PRAGMAs are per-connection and must be set outside a transaction.
@@ -161,6 +181,7 @@ def ensure_schema(engine: Engine) -> None:
                     conn.exec_driver_sql(f'DROP INDEX "{idx}"')
 
             Base.metadata.create_all(conn)
+            _ensure_columns(conn)
 
             placeholder_id = None
             if "accounts" in stale:
